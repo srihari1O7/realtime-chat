@@ -1,0 +1,35 @@
+version: '3.8'
+services:
+  # 1. The Java Application
+  app:
+    build: .
+    container_name: chat-app
+    ports:
+      - "8080:8080"
+    depends_on:
+      - redis
+      - db
+    # FIX: If app crashes because DB isn't ready, try again automatically
+    restart: on-failure
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://db:3306/chat_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=root
+      - SPRING_DATA_REDIS_HOST=redis
+
+  # 2. Redis Cache
+  redis:
+    image: redis:alpine
+    container_name: chat-redis
+    ports:
+      - "6379:6379"
+
+  # 3. MySQL Database
+  db:
+    image: mysql:8.0
+    container_name: chat-db
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: chat_db
+    ports:
+      - "3307:3306"

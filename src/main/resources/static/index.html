@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Chat App</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        #chat-page { display: none; }
+        .message { margin: 5px 0; padding: 5px; border-bottom: 1px solid #eee; }
+        .input-group { margin-top: 10px; }
+        label { margin-right: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="username-page">
+        <h2>Enter Username</h2>
+        <input type="text" id="name" placeholder="Username" />
+        <button onclick="connect()">Join Chat</button>
+    </div>
+
+    <div id="chat-page">
+        <h2 id="welcome-msg"></h2>
+        
+        <div id="messageArea" style="height: 300px; overflow-y: scroll; border: 1px solid #ccc; margin-bottom: 10px;"></div>
+        
+        <div class="input-group">
+            <label>To:</label>
+            <input type="text" id="recipient" placeholder="Type username (e.g., bob)" />
+        </div>
+        
+        <div class="input-group">
+            <label>Message:</label>
+            <input type="text" id="message" placeholder="Type a message..." />
+            <button onclick="sendMessage()">Send</button>
+        </div>
+    </div>
+
+    <script>
+        var stompClient = null;
+        var username = null;
+
+        function connect() {
+            username = document.querySelector('#name').value.trim();
+            if(username) {
+                var socket = new SockJS('/ws'); 
+                stompClient = Stomp.over(socket);
+                stompClient.connect({}, onConnected, onError);
+            }
+        }
+
+        function onConnected() {
+            document.querySelector('#username-page').style.display = 'none';
+            document.querySelector('#chat-page').style.display = 'block';
+            document.querySelector('#welcome-msg').innerText = "Welcome " + username;
+
+            // 1. Subscribe to Public Topic
+            stompClient.subscribe('/topic/public', onMessageReceived);
+            
+            // 2. Subscribe to My Private Topic
+            stompClient.subscribe('/topic/private.' + username, onMessageReceived); 
+
+            // Tell server we joined
+            stompClient.send("/app/chat.addUser", {}, JSON.stringify({sender: username, type: 'JOIN'}));
+        }
+
+        function onError(error) {
+            alert('Could not connect to WebSocket server!');
+        }
+
+        function sendMessage() {
+            var messageContent = document.querySelector('#message').value.trim();
+            var recipientName = document.querySelector('#recipient').value.trim();
+
+            if(messageContent && stompClient) {
+                var chatMessage = {
+                    sender: username,
+                    content: messageContent,
+                    type: 'CHAT',
+                    recipient: recipientName // NOW USES THE INPUT BOX VALUE
+                };
+
+                // Logic: If recipient is empty, send to Public. If not, send to Private.
+                if (recipientName === "") {
+                     stompClient.send("/app/chat.sendMessage", {}, JSON.stringify(chatMessage));
+                } else {
+                     stompClient.send("/app/chat.sendPrivateMessage", {}, JSON.stringify(chatMessage));
+                }
+                
+                document.querySelector('#message').value = '';
+            }
+        }
+
+        function onMessageReceived(payload) {
+            var message = JSON.parse(payload.body);
+            var messageElement = document.createElement('div');
+            messageElement.classList.add('message');
+
+            if(message.type === 'JOIN') {
+                messageElement.innerText = message.sender + ' joined!';
+                messageElement.style.color = 'green';
+            } else if (message.type === 'LEAVE') {
+                messageElement.innerText = message.sender + ' left!';
+                messageElement.style.color = 'red';
+            } else {
+                var displayPrefix = message.recipient ? "[Private] " : "[Public] ";
+                messageElement.innerText = displayPrefix + message.sender + ": " + message.content;
+            }
+            document.querySelector('#messageArea').appendChild(messageElement);
+        }
+    </script>
+</body>
+</html>
